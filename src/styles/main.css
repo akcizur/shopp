@@ -49,6 +49,7 @@
   --surface-elevated: #dde5e0;
   --text-primary: #111614;
   --text-secondary: #48544e;
+  --text-tertiary: #68746d;
   --border: rgba(17, 22, 20, 0.12);
   --border-strong: rgba(17, 22, 20, 0.24);
   --accent: #3d5740;
@@ -67,6 +68,7 @@
   --surface-elevated: #1b221e;
   --text-primary: #eff3f1;
   --text-secondary: #98a49e;
+  --text-tertiary: #78857d;
   --border: rgba(239, 243, 241, 0.12);
   --border-strong: rgba(239, 243, 241, 0.24);
   --accent: #48634b;
