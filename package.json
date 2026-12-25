@@ -4,12 +4,12 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "predev": "[ -d node_modules/.bin ] || bun install || npm install",
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "prebuild": "[ -d node_modules/.bin ] || bun install || npm install",
     "build": "vite build",
-    "prelint": "[ -d node_modules/.bin ] || bun install || npm install",
-    "lint": "tsc --noEmit"
+    "lint": "npm run typecheck",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "check": "npm run typecheck && npm run build"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.1.1",
