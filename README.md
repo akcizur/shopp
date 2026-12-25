@@ -55,8 +55,22 @@ The checkout is an intentionally simulated front-end flow so the storefront can 
 
 A real payment provider and server-side order validation are deliberately out of scope until the storefront demo is approved.
 
-## Assets and deployment
+## GitHub Pages deployment
+
+The site is published at [https://akcizur.github.io/shopp/](https://akcizur.github.io/shopp/).
+
+The `.github/workflows/deploy.yml` workflow runs on every push to `main` (and can also be started manually from the Actions tab). It:
+
+1. Installs the npm dependencies.
+2. Runs the TypeScript check.
+3. Builds the production site with Vite.
+4. Uploads the generated `dist/` directory as a Pages artifact.
+5. Deploys that artifact to GitHub Pages.
+
+Vite uses `/shopp/` as its public base path only in the GitHub Actions build for this repository. Local development and local builds continue to use `/`.
+
+**One-time repository setting:** open **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**. After that, pushes to `main` build and deploy automatically; there is no need to commit the `dist/` folder or maintain a separate `gh-pages` branch.
+
+## Assets
 
 The current product photography is loaded from remote `gstatic.com` starter-app URLs. Before a commercial launch, confirm usage rights and availability, then move approved assets to a controlled image host with responsive variants.
-
-Run `npm run build` and deploy the contents of `dist/` to a static host. For a project site served from a subpath, set Vite's `base` option to that exact deployment path before building. The current configuration assumes the site is served from the domain root.
