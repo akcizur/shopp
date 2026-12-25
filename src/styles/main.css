@@ -57,6 +57,7 @@
   --glass-bg: rgba(243, 246, 244, 0.8);
   --glass-border: rgba(17, 22, 20, 0.14);
   --shadow-tinted: 0 24px 64px rgba(17, 22, 20, 0.12);
+  --focus-ring: #3d5740;
 }
 
 :root[data-theme='dark'] {
@@ -74,6 +75,7 @@
   --glass-bg: rgba(18, 24, 21, 0.72);
   --glass-border: rgba(239, 243, 241, 0.16);
   --shadow-tinted: 0 24px 64px rgba(5, 8, 7, 0.56);
+  --focus-ring: #dfe9e3;
 }
 
 *,
@@ -118,6 +120,29 @@ a {
   font-family: inherit;
   color: inherit;
   text-decoration: none;
+}
+
+:where(a, button, [role='slider'], input, select, textarea):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 120;
+  padding: 12px 20px;
+  border-radius: var(--radius-pill);
+  background: var(--text-primary);
+  color: var(--bg);
+  font-weight: 700;
+  transform: translateY(calc(-100% - 16px));
+  transition: transform 160ms var(--ease-out);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
 }
 
 .container {
@@ -318,6 +343,9 @@ a {
 /* SECTION 1: Asymmetric Split Hero (min-h-[100dvh], pt-24 max) */
 .hero {
   position: relative;
+  background:
+    radial-gradient(ellipse at 76% 44%, rgba(72, 99, 75, 0.12), transparent 54%),
+    var(--bg);
   min-height: 100dvh;
   padding-top: 84px;
   padding-bottom: 40px;
@@ -659,7 +687,13 @@ a {
   align-items: center;
   justify-content: center;
   z-index: 4;
-  outline: none;
+  cursor: ew-resize;
+}
+
+.comparison-handle:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
+  border-radius: var(--radius-pill);
 }
 
 .handle-line {
@@ -1164,6 +1198,18 @@ a {
 
 .drawer-total {
   font-family: var(--font-mono);
+}
+
+.checkout-note {
+  margin-bottom: 14px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+#checkout-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.56;
 }
 
 /* Mobile Responsive Collapse (< 768px) */

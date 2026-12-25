@@ -29,6 +29,41 @@ const SIZE_OPTIONS: { size: SizeLabel; price: number; scale: number }[] = [
   { size: '1.2 L', price: 54, scale: 1.06 },
 ];
 
+type Theme = 'dark' | 'light';
+
+const APP_STORAGE_KEY = 'material-flask:state:v1';
+
+interface PersistedAppState {
+  theme: Theme;
+  bag: BagItem[];
+}
+
+function readPersistedState(): PersistedAppState {
+  const fallback: PersistedAppState = { theme: 'light', bag: [] };
+  try {
+    const raw = window.localStorage.getItem(APP_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+      (parsed as Record<string, unknown>).version !== 1) return fallback;
+
+    const record = parsed as Record<string, unknown>;
+    const theme: Theme = record.theme === 'dark' ? 'dark' : 'light';
+    const storedItems = Array.isArray(record.bag) ? record.bag : [];
+    const bag = storedItems.flatMap((entry): BagItem[] => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+      const item = entry as Record<string, unknown>;
+      if (item.finish !== 'sage' && item.finish !== 'basalt' && item.finish !== 'glacier') return [];
+      const option = SIZE_OPTIONS.find((candidate) => candidate.size === item.size);
+      if (!option || typeof item.qty !== 'number' || !Number.isInteger(item.qty) || item.qty < 1) return [];
+      return [{ finish: item.finish, size: option.size, price: option.price, qty: Math.min(item.qty, 99) }];
+    });
+    return { theme, bag };
+  } catch {
+    return fallback;
+  }
+}
+
 const SHOWCASE_STAGES = [
   {
     src: 'https://www.gstatic.com/aistudio/starter-apps/flask-applet/flask-showcase-studio.webp',
@@ -57,8 +92,8 @@ const SHOWCASE_STAGES = [
 ];
 
 export default function App() {
-  // Always open in light mode regardless of browser dark-mode preference
-  const [theme, setTheme] = useState<'dark' | 'light'>('light');
+  const [persistedState] = useState<PersistedAppState>(readPersistedState);
+  const [theme, setTheme] = useState<Theme>(persistedState.theme);
   const [finish, setFinish] = useState<FinishId>('sage');
   const [size, setSize] = useState<SizeLabel>('950 ml');
   const [price, setPrice] = useState<number>(48);
@@ -66,9 +101,8 @@ export default function App() {
   const [captionBlur, setCaptionBlur] = useState<boolean>(false);
   const [splitPct, setSplitPct] = useState<number>(50);
   const [splitAnimate, setSplitAnimate] = useState<boolean>(false);
-  const [bag, setBag] = useState<BagItem[]>([]);
+  const [bag, setBag] = useState<BagItem[]>(persistedState.bag);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
-  const [checkedOut, setCheckedOut] = useState<boolean>(false);
 
   const heroCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const specsCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -82,7 +116,7 @@ export default function App() {
   const isDraggingRef = useRef<boolean>(false);
   const stageIdxRef = useRef<number>(0);
   const stageTimerRef = useRef<number | null>(null);
-  const checkoutTimerRef = useRef<number | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
   const selectedConfigRef = useRef<{
     finish: FinishId;
     size: SizeLabel;
@@ -91,7 +125,79 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
+    try {
+      window.localStorage.setItem(APP_STORAGE_KEY, JSON.stringify({
+        version: 1,
+        theme,
+        bag: bag.map(({ finish, size, qty }) => ({ finish, size, qty })),
+      }));
+    } catch {
+      // Storage may be disabled or full; in-memory state remains available.
+    }
+  }, [theme, bag]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const drawer = drawerRef.current;
+    if (!drawer) return;
+
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousBodyOverflow = document.body.style.overflow;
+    const focusableSelector = [
+      'a[href]',
+      'button:not([disabled])',
+      'input:not([disabled])',
+      'select:not([disabled])',
+      'textarea:not([disabled])',
+      '[tabindex]:not([tabindex="-1"])',
+    ].join(',');
+
+    const getFocusable = () =>
+      Array.from(drawer.querySelectorAll<HTMLElement>(focusableSelector)).filter(
+        (element) => !element.hidden &&
+          element.getAttribute('aria-hidden') !== 'true' &&
+          element.getClientRects().length > 0
+      );
+
+    drawer.querySelector<HTMLElement>('#drawer-close')?.focus();
+    document.body.style.overflow = 'hidden';
+
+    const onDialogKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setDrawerOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const focusable = getFocusable();
+      if (focusable.length === 0) {
+        event.preventDefault();
+        drawer.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const activeIndex = focusable.indexOf(document.activeElement as HTMLElement);
+      if (event.shiftKey && activeIndex <= 0) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (activeIndex === -1 || activeIndex === focusable.length - 1)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', onDialogKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onDialogKeyDown);
+      document.body.style.overflow = previousBodyOverflow;
+      window.requestAnimationFrame(() => {
+        if (previouslyFocused?.isConnected) previouslyFocused.focus();
+      });
+    };
+  }, [drawerOpen]);
 
   useEffect(() => {
     const prefersReduced = window.matchMedia(
@@ -233,10 +339,6 @@ export default function App() {
         window.clearTimeout(stageTimerRef.current);
         stageTimerRef.current = null;
       }
-      if (checkoutTimerRef.current !== null) {
-        window.clearTimeout(checkoutTimerRef.current);
-        checkoutTimerRef.current = null;
-      }
       cleanupHeroGl();
       cleanupSpecsGl();
       gsapCtx.revert();
@@ -247,16 +349,6 @@ export default function App() {
       heroStage?.removeEventListener('pointerleave', onHeroLeave);
     };
   }, []);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && drawerOpen) {
-        setDrawerOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen]);
 
   const selectStage = (idx: number) => {
     stageIdxRef.current = idx;
@@ -318,16 +410,7 @@ export default function App() {
     setPrice(nextPrice);
   };
 
-  const cancelPendingCheckout = () => {
-    if (checkoutTimerRef.current !== null) {
-      window.clearTimeout(checkoutTimerRef.current);
-      checkoutTimerRef.current = null;
-      setCheckedOut(false);
-    }
-  };
-
   const addToBag = () => {
-    cancelPendingCheckout();
     const activeCfg = selectedConfigRef.current;
     setBag((prev) => {
       const idx = prev.findIndex(
@@ -353,7 +436,6 @@ export default function App() {
   };
 
   const updateBagQty = (idx: number, delta: number) => {
-    cancelPendingCheckout();
     setBag((prev) => {
       const next = [...prev];
       const updatedQty = next[idx].qty + delta;
@@ -366,20 +448,6 @@ export default function App() {
     });
   };
 
-  const handleCheckout = () => {
-    if (checkedOut) return;
-    if (checkoutTimerRef.current !== null) {
-      window.clearTimeout(checkoutTimerRef.current);
-    }
-    setCheckedOut(true);
-    checkoutTimerRef.current = window.setTimeout(() => {
-      checkoutTimerRef.current = null;
-      setBag([]);
-      setCheckedOut(false);
-      setDrawerOpen(false);
-    }, 1100);
-  };
-
   const totalQty = bag.reduce((sum, item) => sum + item.qty, 0);
   const totalPrice = bag.reduce((sum, item) => sum + item.price * item.qty, 0);
   const activeScale =
@@ -387,9 +455,10 @@ export default function App() {
 
   return (
     <>
+      <a className="skip-link" href="#main-content">Skip to content</a>
       <div className="grain-overlay" aria-hidden="true" />
 
-      <header className="site-header" id="site-header">
+      <header className="site-header" id="site-header" inert={drawerOpen}>
         <div className="container header-inner">
           <a href="#hero" className="brand-lockup" aria-label="Material Flask Home">
             <svg
@@ -421,7 +490,8 @@ export default function App() {
               type="button"
               className="icon-btn theme-toggle"
               id="theme-toggle"
-              aria-label="Toggle color theme"
+              aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+              aria-pressed={theme === 'dark'}
               title="Switch light or dark theme"
               onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
             >
@@ -465,6 +535,8 @@ export default function App() {
               className="icon-btn bag-trigger"
               id="bag-trigger"
               aria-label="Open order bag"
+              aria-controls="bag-drawer"
+              aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(true)}
             >
               <svg
@@ -490,7 +562,7 @@ export default function App() {
                   strokeLinecap="round"
                 />
               </svg>
-              <span className="bag-count" id="bag-count">
+              <span className="bag-count" id="bag-count" aria-live="polite" aria-atomic="true">
                 {totalQty}
               </span>
             </button>
@@ -498,7 +570,7 @@ export default function App() {
         </div>
       </header>
 
-      <main>
+      <main id="main-content" tabIndex={-1} inert={drawerOpen}>
         {/* SECTION 1: Asymmetric Split Hero */}
         <section id="hero" className="hero">
           <canvas
@@ -565,6 +637,8 @@ export default function App() {
                   data-finish={finish}
                   width={519}
                   height={940}
+                  fetchPriority="high"
+                  decoding="async"
                 />
               </div>
               <div className="flask-shadow" ref={shadowRef} aria-hidden="true" />
@@ -618,6 +692,8 @@ export default function App() {
                     src={stage.src}
                     alt={stage.alt}
                     className="showcase-img"
+                    loading={i === 0 ? 'eager' : 'lazy'}
+                    decoding="async"
                   />
                 </figure>
               ))}
@@ -674,6 +750,8 @@ export default function App() {
                   src="https://www.gstatic.com/aistudio/starter-apps/flask-applet/flask-thermal-hot.webp"
                   alt="Material Flask in warm alpine sunrise light"
                   className="comparison-img"
+                  loading="lazy"
+                  decoding="async"
                 />
               </div>
 
@@ -691,6 +769,8 @@ export default function App() {
                   src="https://www.gstatic.com/aistudio/starter-apps/flask-applet/flask-thermal-cold.webp"
                   alt="Material Flask dry on frost-covered alpine ledge in sub-zero air"
                   className="comparison-img"
+                  loading="lazy"
+                  decoding="async"
                 />
               </div>
 
@@ -711,9 +791,36 @@ export default function App() {
                     ? 'left 380ms var(--ease-out)'
                     : 'none',
                 }}
+                aria-orientation="horizontal"
+                aria-valuetext={`${Math.round(splitPct)}% cold image visible`}
                 onKeyDown={(e) => {
-                  if (e.key === 'ArrowLeft') updateSplit(splitPct - 8, true);
-                  if (e.key === 'ArrowRight') updateSplit(splitPct + 8, true);
+                  let nextValue = splitPct;
+                  switch (e.key) {
+                    case 'ArrowLeft':
+                    case 'ArrowDown':
+                      nextValue = splitPct - 8;
+                      break;
+                    case 'ArrowRight':
+                    case 'ArrowUp':
+                      nextValue = splitPct + 8;
+                      break;
+                    case 'Home':
+                      nextValue = 0;
+                      break;
+                    case 'End':
+                      nextValue = 100;
+                      break;
+                    case 'PageDown':
+                      nextValue = splitPct - 20;
+                      break;
+                    case 'PageUp':
+                      nextValue = splitPct + 20;
+                      break;
+                    default:
+                      return;
+                  }
+                  e.preventDefault();
+                  updateSplit(nextValue, true);
                 }}
               >
                 <div className="handle-line" />
@@ -821,6 +928,8 @@ export default function App() {
                   src="https://www.gstatic.com/aistudio/starter-apps/flask-applet/flask-bento-lid.webp"
                   alt="Close-up of threaded black chug cap and brushed steel neck"
                   className="bento-img"
+                  loading="lazy"
+                  decoding="async"
                 />
                 <div className="bento-footer">
                   <h3 className="bento-title">Leakproof Chug Lid</h3>
@@ -835,6 +944,8 @@ export default function App() {
                   src="https://www.gstatic.com/aistudio/starter-apps/flask-applet/flask-bento-sunny.webp"
                   alt="Matte olive-sage green powder coat resting on sunlit trail timber"
                   className="bento-img"
+                  loading="lazy"
+                  decoding="async"
                 />
                 <div className="bento-footer">
                   <h3 className="bento-title">Powder Coat</h3>
@@ -876,6 +987,8 @@ export default function App() {
                 data-finish={finish}
                 width={519}
                 height={940}
+                loading="lazy"
+                decoding="async"
                 style={{ transform: `scale(${activeScale})` }}
               />
             </div>
@@ -898,6 +1011,7 @@ export default function App() {
                         className={`pill-option${
                           finish === key ? ' is-active' : ''
                         }`}
+                        aria-pressed={finish === key}
                         onClick={() => selectFinish(key)}
                       >
                         <span
@@ -921,6 +1035,7 @@ export default function App() {
                       className={`pill-option${
                         size === opt.size ? ' is-active' : ''
                       }`}
+                      aria-pressed={size === opt.size}
                       onClick={() => {
                         selectSize(opt.size, opt.price);
                       }}
@@ -961,7 +1076,7 @@ export default function App() {
         </section>
       </main>
 
-      <footer className="site-footer">
+      <footer className="site-footer" inert={drawerOpen}>
         <div className="container footer-inner">
           <span className="footer-brand">Material</span>
           <span className="footer-tag">Built for altitude.</span>
@@ -977,11 +1092,13 @@ export default function App() {
         onClick={() => setDrawerOpen(false)}
       />
       <aside
+        ref={drawerRef}
         className="bag-drawer"
         id="bag-drawer"
         role="dialog"
         aria-modal="true"
         aria-labelledby="drawer-title"
+        tabIndex={-1}
         hidden={!drawerOpen}
       >
         <div className="drawer-header">
@@ -1083,14 +1200,17 @@ export default function App() {
               ${totalPrice}
             </span>
           </div>
+          <p className="checkout-note" id="checkout-note" role="status">
+            Checkout is not connected yet. Your bag is saved in this browser; no order or payment will be created.
+          </p>
           <button
             type="button"
             className="btn btn-primary btn-full"
             id="checkout-btn"
-            disabled={checkedOut}
-            onClick={handleCheckout}
+            disabled
+            aria-describedby="checkout-note"
           >
-            {checkedOut ? 'Order Confirmed' : 'Checkout'}
+            Checkout unavailable
           </button>
         </div>
       </aside>
