@@ -4,88 +4,60 @@ export function initSpecsCanvas(canvas: HTMLCanvasElement | null): () => void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
 
-  const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let prefersReducedMotion = motionQuery.matches;
   let angle = 0;
   const targetSpeed = 0.008;
   let hoverBoost = 0;
   let rafId = 0;
+  let pageVisible = !document.hidden;
+  let inViewport = true;
+  let destroyed = false;
+  const parent = canvas.parentElement;
 
   const resize = () => {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.floor(canvas.clientWidth * dpr);
-    const h = Math.floor(canvas.clientHeight * dpr);
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
+    const maxDpr = window.matchMedia('(max-width: 768px)').matches ? 1.5 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
   };
 
-  const onEnter = () => {
-    hoverBoost = 0.018;
-  };
-  const onLeave = () => {
-    hoverBoost = 0;
-  };
-
-  const parent = canvas.parentElement;
-  parent?.addEventListener('pointerenter', onEnter);
-  parent?.addEventListener('pointerleave', onLeave);
-  window.addEventListener('resize', resize, { passive: true });
-  resize();
-
   const rings = [
-    { y: -0.92, r: 0.44 },
-    { y: -0.82, r: 0.48 },
-    { y: 0.25, r: 0.48 },
-    { y: 0.44, r: 0.36 },
-    { y: 0.56, r: 0.34 },
-    { y: 0.62, r: 0.37 },
-    { y: 0.74, r: 0.37 },
-    { y: 0.86, r: 0.24 },
-    { y: 0.98, r: 0.24 },
+    { y: -0.92, r: 0.44 }, { y: -0.82, r: 0.48 }, { y: 0.25, r: 0.48 },
+    { y: 0.44, r: 0.36 }, { y: 0.56, r: 0.34 }, { y: 0.62, r: 0.37 },
+    { y: 0.74, r: 0.37 }, { y: 0.86, r: 0.24 }, { y: 0.98, r: 0.24 },
   ];
 
   const draw = () => {
-    resize();
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-
+    const width = canvas.width;
+    const height = canvas.height;
+    ctx.clearRect(0, 0, width, height);
     const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
-    const strokeMain = isDark
-      ? 'rgba(239, 243, 241, 0.28)'
-      : 'rgba(17, 22, 20, 0.24)';
-    const strokeAccent = isDark
-      ? 'rgba(82, 122, 90, 0.85)'
-      : 'rgba(61, 87, 64, 0.85)';
-
-    const cx = w * 0.68;
-    const cy = h * 0.46;
-    const scaleY = Math.min(w, h) * 0.36;
+    const strokeMain = isDark ? 'rgba(239, 243, 241, 0.28)' : 'rgba(17, 22, 20, 0.24)';
+    const strokeAccent = isDark ? 'rgba(82, 122, 90, 0.85)' : 'rgba(61, 87, 64, 0.85)';
+    const cx = width * 0.68;
+    const cy = height * 0.46;
+    const scaleY = Math.min(width, height) * 0.36;
     const scaleX = scaleY * 0.82;
+    if (!prefersReducedMotion) angle += targetSpeed + hoverBoost;
 
-    if (!prefersReduced) {
-      angle += targetSpeed + hoverBoost;
-    }
-
-    ctx.lineWidth = Math.max(1.2, w / 420);
+    ctx.lineWidth = Math.max(1.2, width / 420);
     for (let i = 0; i < rings.length; i++) {
       const { y, r } = rings[i];
       ctx.beginPath();
       ctx.strokeStyle = i === 4 || i === 5 ? strokeAccent : strokeMain;
-      const rx = r * scaleX;
-      const ry = r * scaleX * 0.22;
-      const py = cy - y * scaleY;
-      ctx.ellipse(cx, py, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy - y * scaleY, r * scaleX, r * scaleX * 0.22, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    const meridians = 12;
-    for (let m = 0; m < meridians; m++) {
-      const theta = angle + (m * Math.PI * 2) / meridians;
+    for (let m = 0; m < 12; m++) {
+      const theta = angle + (m * Math.PI * 2) / 12;
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
-
       ctx.beginPath();
       ctx.strokeStyle = m % 3 === 0 ? strokeAccent : strokeMain;
       for (let i = 0; i < rings.length; i++) {
@@ -97,18 +69,62 @@ export function initSpecsCanvas(canvas: HTMLCanvasElement | null): () => void {
       }
       ctx.stroke();
     }
-
-    if (!prefersReduced) {
-      rafId = requestAnimationFrame(draw);
-    }
   };
 
-  rafId = requestAnimationFrame(draw);
+  const render = () => {
+    rafId = 0;
+    if (destroyed || !pageVisible || !inViewport) return;
+    draw();
+    if (!prefersReducedMotion) scheduleFrame();
+  };
+  const scheduleFrame = () => {
+    if (rafId !== 0 || destroyed || !pageVisible || !inViewport) return;
+    rafId = window.requestAnimationFrame(render);
+  };
+  const cancelFrame = () => {
+    if (rafId !== 0) window.cancelAnimationFrame(rafId);
+    rafId = 0;
+  };
+  const onEnter = () => { hoverBoost = 0.018; if (prefersReducedMotion) scheduleFrame(); };
+  const onLeave = () => { hoverBoost = 0; if (prefersReducedMotion) scheduleFrame(); };
+  const onVisibilityChange = () => {
+    pageVisible = !document.hidden;
+    if (pageVisible) scheduleFrame();
+    else cancelFrame();
+  };
+  const onResize = () => { resize(); scheduleFrame(); };
+  const onMotionChange = (event: MediaQueryListEvent) => {
+    prefersReducedMotion = event.matches;
+    scheduleFrame();
+  };
+  const intersectionObserver = typeof IntersectionObserver !== 'undefined'
+    ? new IntersectionObserver((entries) => {
+        inViewport = entries.some((entry) => entry.isIntersecting);
+        if (inViewport) scheduleFrame();
+        else cancelFrame();
+      }, { threshold: 0 })
+    : null;
+  const themeObserver = new MutationObserver(scheduleFrame);
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  resize();
+  parent?.addEventListener('pointerenter', onEnter);
+  parent?.addEventListener('pointerleave', onLeave);
+  window.addEventListener('resize', onResize, { passive: true });
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  motionQuery.addEventListener('change', onMotionChange);
+  intersectionObserver?.observe(parent ?? canvas);
+  scheduleFrame();
 
   return () => {
-    cancelAnimationFrame(rafId);
+    destroyed = true;
+    cancelFrame();
+    intersectionObserver?.disconnect();
+    themeObserver.disconnect();
     parent?.removeEventListener('pointerenter', onEnter);
     parent?.removeEventListener('pointerleave', onLeave);
-    window.removeEventListener('resize', resize);
+    window.removeEventListener('resize', onResize);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    motionQuery.removeEventListener('change', onMotionChange);
   };
 }
