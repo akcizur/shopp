@@ -23,6 +23,8 @@ const FINISH_META: Record<FinishId, { name: string; dot: string }> = {
   glacier: { name: 'Glacier Silver', dot: '#B4BDB8' },
 };
 
+const FINISH_IDS: FinishId[] = ['sage', 'basalt', 'glacier'];
+
 const SIZE_OPTIONS: { size: SizeLabel; price: number; scale: number }[] = [
   { size: '750 ml', price: 42, scale: 0.94 },
   { size: '950 ml', price: 48, scale: 1.0 },
@@ -656,7 +658,7 @@ export default function App() {
                 role="radiogroup"
                 aria-label="Select flask finish"
               >
-                {(Object.keys(FINISH_META) as FinishId[]).map((key) => {
+                {FINISH_IDS.map((key, index) => {
                   const meta = FINISH_META[key];
                   const isActive = finish === key;
                   return (
@@ -668,7 +670,21 @@ export default function App() {
                       data-finish={key}
                       aria-checked={isActive}
                       aria-label={`${meta.name} finish`}
+                      tabIndex={isActive ? 0 : -1}
                       onClick={() => selectFinish(key)}
+                      onKeyDown={(event) => {
+                        let nextIndex = index;
+                        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % FINISH_IDS.length;
+                        else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index - 1 + FINISH_IDS.length) % FINISH_IDS.length;
+                        else if (event.key === 'Home') nextIndex = 0;
+                        else if (event.key === 'End') nextIndex = FINISH_IDS.length - 1;
+                        else return;
+                        event.preventDefault();
+                        selectFinish(FINISH_IDS[nextIndex]);
+                        event.currentTarget.parentElement
+                          ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[nextIndex]
+                          ?.focus();
+                      }}
                     >
                       <span
                         className="swatch-dot"
@@ -690,6 +706,10 @@ export default function App() {
               {SHOWCASE_STAGES.map((stage, i) => (
                 <figure
                   key={stage.src}
+                  id={`showcase-stage-${i}`}
+                  role="tabpanel"
+                  aria-labelledby={`showcase-tab-${i}`}
+                  aria-hidden={activeStage !== i}
                   ref={(el: HTMLElement | null) => {
                     frameRefs.current[i] = el;
                   }}
@@ -728,12 +748,26 @@ export default function App() {
                 {SHOWCASE_STAGES.map((stage, i) => (
                   <button
                     key={stage.title}
+                    id={`showcase-tab-${i}`}
                     type="button"
                     role="tab"
+                    aria-controls={`showcase-stage-${i}`}
                     aria-selected={activeStage === i}
+                    tabIndex={activeStage === i ? 0 : -1}
                     className={`stage-dot${activeStage === i ? ' is-active' : ''}`}
-                    aria-label={`Angle ${i + 1}`}
+                    aria-label={`Angle ${i + 1}: ${stage.title}`}
                     onClick={() => selectStage(i)}
+                    onKeyDown={(event) => {
+                      let nextIndex = i;
+                      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (i + 1) % SHOWCASE_STAGES.length;
+                      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (i - 1 + SHOWCASE_STAGES.length) % SHOWCASE_STAGES.length;
+                      else if (event.key === 'Home') nextIndex = 0;
+                      else if (event.key === 'End') nextIndex = SHOWCASE_STAGES.length - 1;
+                      else return;
+                      event.preventDefault();
+                      selectStage(nextIndex);
+                      document.getElementById(`showcase-tab-${nextIndex}`)?.focus();
+                    }}
                   />
                 ))}
               </div>
@@ -886,23 +920,21 @@ export default function App() {
 
               <div
                 className="segmented-control"
-                role="tablist"
-                aria-label="Thermal performance"
+                role="group"
+                aria-label="Thermal comparison shortcuts"
               >
                 <button
                   type="button"
-                  role="tab"
                   className={`seg-btn${splitPct >= 98 ? ' is-active' : ''}`}
-                  aria-selected={splitPct >= 98}
+                  aria-pressed={splitPct >= 98}
                   onClick={() => updateSplit(100, true)}
                 >
                   24h Cold
                 </button>
                 <button
                   type="button"
-                  role="tab"
                   className={`seg-btn${splitPct <= 2 ? ' is-active' : ''}`}
-                  aria-selected={splitPct <= 2}
+                  aria-pressed={splitPct <= 2}
                   onClick={() => updateSplit(0, true)}
                 >
                   12h Hot
@@ -1010,7 +1042,7 @@ export default function App() {
               <div className="config-group">
                 <span className="config-label">Finish</span>
                 <div className="option-row" id="order-finish-row">
-                  {(Object.keys(FINISH_META) as FinishId[]).map((key) => {
+                  {FINISH_IDS.map((key) => {
                     const meta = FINISH_META[key];
                     return (
                       <button
@@ -1180,16 +1212,16 @@ export default function App() {
                     <button
                       type="button"
                       className="qty-btn"
-                      aria-label="Decrease quantity"
+                      aria-label={`Decrease quantity of Material Flask, ${FINISH_META[item.finish].name}, ${item.size}`}
                       onClick={() => updateBagQty(idx, -1)}
                     >
                       -
                     </button>
-                    <span className="bag-qty">{item.qty}</span>
+                    <span className="bag-qty" aria-live="polite" aria-atomic="true">{item.qty}</span>
                     <button
                       type="button"
                       className="qty-btn"
-                      aria-label="Increase quantity"
+                      aria-label={`Increase quantity of Material Flask, ${FINISH_META[item.finish].name}, ${item.size}`}
                       onClick={() => updateBagQty(idx, 1)}
                     >
                       +
