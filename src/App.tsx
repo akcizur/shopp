@@ -117,6 +117,7 @@ export default function App() {
   const stageIdxRef = useRef<number>(0);
   const stageTimerRef = useRef<number | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const selectedConfigRef = useRef<{
     finish: FinishId;
     size: SizeLabel;
@@ -141,7 +142,7 @@ export default function App() {
     const drawer = drawerRef.current;
     if (!drawer) return;
 
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previouslyFocused = returnFocusRef.current;
     const previousBodyOverflow = document.body.style.overflow;
     const focusableSelector = [
       'a[href]',
@@ -195,6 +196,7 @@ export default function App() {
       document.body.style.overflow = previousBodyOverflow;
       window.requestAnimationFrame(() => {
         if (previouslyFocused?.isConnected) previouslyFocused.focus();
+        returnFocusRef.current = null;
       });
     };
   }, [drawerOpen]);
@@ -410,6 +412,12 @@ export default function App() {
     setPrice(nextPrice);
   };
 
+  const openDrawer = (returnFocusTo?: HTMLElement) => {
+    returnFocusRef.current = returnFocusTo ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setDrawerOpen(true);
+  };
+
   const addToBag = () => {
     const activeCfg = selectedConfigRef.current;
     setBag((prev) => {
@@ -432,7 +440,7 @@ export default function App() {
         },
       ];
     });
-    setDrawerOpen(true);
+    openDrawer();
   };
 
   const updateBagQty = (idx: number, delta: number) => {
@@ -455,7 +463,7 @@ export default function App() {
 
   return (
     <>
-      <a className="skip-link" href="#main-content">Skip to content</a>
+      <a className="skip-link" href="#main-content" inert={drawerOpen}>Skip to content</a>
       <div className="grain-overlay" aria-hidden="true" />
 
       <header className="site-header" id="site-header" inert={drawerOpen}>
@@ -537,7 +545,7 @@ export default function App() {
               aria-label="Open order bag"
               aria-controls="bag-drawer"
               aria-expanded={drawerOpen}
-              onClick={() => setDrawerOpen(true)}
+              onClick={(event) => openDrawer(event.currentTarget)}
             >
               <svg
                 width="19"
