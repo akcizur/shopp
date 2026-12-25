@@ -42,14 +42,18 @@ The production output is written to `dist/`.
 - Showcase stages and the thermal comparison are keyboard operable.
 - Canvas rendering pauses while its element is outside the viewport or the document is hidden. Reduced-motion preferences are respected.
 
-## Commerce status
+## Front-end demo checkout
 
-This repository is currently a front-end demonstration, not a live store.
+The checkout is an intentionally simulated front-end flow so the storefront can be tested end to end without a payment provider.
 
-- The displayed prices and product claims are sample content and must be confirmed before sale.
-- The bag is browser-local; it is not an order record and is not synchronized between devices.
-- Checkout is deliberately disabled. No payment, tax, shipping, inventory reservation or order creation is performed.
-- Do not enable payments until a trusted backend or hosted commerce provider validates product IDs and prices server-side.
+- The demo includes contact/address details, standard or express delivery, simulated card or cash-on-delivery selection, order review and a confirmation screen.
+- Completing checkout creates a local demo order reference and clears the current bag.
+- The last 10 demo orders are stored in this browser under `material-flask:demo-orders:v1`. Contact and address form values are not written to that order history.
+- No card number or payment credentials are requested.
+- No payment is processed, no real order is submitted, no inventory is reserved and no parcel is shipped.
+- Prices, delivery fees and product claims are sample UI data and must not be used as commercial terms.
+
+A real payment provider and server-side order validation are deliberately out of scope until the storefront demo is approved.
 
 ## Assets and deployment
 

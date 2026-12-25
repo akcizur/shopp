@@ -32,6 +32,33 @@ const SIZE_OPTIONS: { size: SizeLabel; price: number; scale: number }[] = [
 ];
 
 type Theme = 'dark' | 'light';
+type CheckoutStep = 'cart' | 'details' | 'delivery' | 'payment' | 'complete';
+type DemoDeliveryMethod = 'standard' | 'express';
+type DemoPaymentMethod = 'demo-card' | 'cash-on-delivery';
+
+interface CheckoutDetails {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  street: string;
+  city: string;
+  postalCode: string;
+  country: string;
+}
+
+interface DemoOrder {
+  id: string;
+  createdAt: string;
+  items: BagItem[];
+  subtotal: number;
+  shipping: number;
+  total: number;
+  delivery: DemoDeliveryMethod;
+  payment: DemoPaymentMethod;
+}
+
+const DEMO_ORDERS_KEY = 'material-flask:demo-orders:v1';
 
 const APP_STORAGE_KEY = 'material-flask:state:v1';
 
@@ -105,6 +132,21 @@ export default function App() {
   const [splitAnimate, setSplitAnimate] = useState<boolean>(false);
   const [bag, setBag] = useState<BagItem[]>(persistedState.bag);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [checkoutStep, setCheckoutStep] = useState<CheckoutStep>('cart');
+  const [checkoutDetails, setCheckoutDetails] = useState<CheckoutDetails>({
+    firstName: '',
+    lastName: '',
+    email: '',
+    phone: '',
+    street: '',
+    city: '',
+    postalCode: '',
+    country: 'Czechia',
+  });
+  const [deliveryMethod, setDeliveryMethod] = useState<DemoDeliveryMethod>('standard');
+  const [paymentMethod, setPaymentMethod] = useState<DemoPaymentMethod>('demo-card');
+  const [demoOrder, setDemoOrder] = useState<DemoOrder | null>(null);
+  const [demoOrderSaved, setDemoOrderSaved] = useState(false);
 
   const heroCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const specsCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -120,6 +162,7 @@ export default function App() {
   const stageTimerRef = useRef<number | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const checkoutHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const selectedConfigRef = useRef<{
     finish: FinishId;
     size: SizeLabel;
@@ -202,6 +245,12 @@ export default function App() {
       });
     };
   }, [drawerOpen]);
+
+  useEffect(() => {
+    if (!drawerOpen || checkoutStep === 'cart') return;
+    const frame = window.requestAnimationFrame(() => checkoutHeadingRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [checkoutStep, drawerOpen]);
 
   useEffect(() => {
     const prefersReduced = window.matchMedia(
@@ -417,7 +466,51 @@ export default function App() {
   const openDrawer = (returnFocusTo?: HTMLElement) => {
     returnFocusRef.current = returnFocusTo ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    if (checkoutStep === 'complete') {
+      setCheckoutStep('cart');
+      setDemoOrder(null);
+      setDemoOrderSaved(false);
+    }
     setDrawerOpen(true);
+  };
+
+  const updateCheckoutDetails = (field: keyof CheckoutDetails, value: string) => {
+    setCheckoutDetails((current) => ({ ...current, [field]: value }));
+  };
+
+  const completeDemoOrder = () => {
+    if (bag.length === 0) return;
+
+    const shipping = deliveryMethod === 'express' ? 8 : 0;
+    const order: DemoOrder = {
+      id: `MF-DEMO-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`,
+      createdAt: new Date().toISOString(),
+      items: bag.map((item) => ({ ...item })),
+      subtotal: totalPrice,
+      shipping,
+      total: totalPrice + shipping,
+      delivery: deliveryMethod,
+      payment: paymentMethod,
+    };
+
+    let saved = false;
+    try {
+      const rawOrders = window.localStorage.getItem(DEMO_ORDERS_KEY);
+      const parsedOrders: unknown = rawOrders ? JSON.parse(rawOrders) : [];
+      const previousOrders = Array.isArray(parsedOrders) ? parsedOrders : [];
+      window.localStorage.setItem(
+        DEMO_ORDERS_KEY,
+        JSON.stringify([...previousOrders, order].slice(-10))
+      );
+      saved = true;
+    } catch {
+      // The demo confirmation still works when browser storage is unavailable.
+    }
+
+    setDemoOrder(order);
+    setDemoOrderSaved(saved);
+    setBag([]);
+    setCheckoutStep('complete');
   };
 
   const addToBag = () => {
@@ -1142,9 +1235,14 @@ export default function App() {
         hidden={!drawerOpen}
       >
         <div className="drawer-header">
-          <h2 id="drawer-title" className="drawer-title">
-            Bag
-          </h2>
+          <div>
+            <h2 id="drawer-title" className="drawer-title">
+              {checkoutStep === 'cart' ? 'Bag' : checkoutStep === 'complete' ? 'Order confirmation' : 'Checkout'}
+            </h2>
+            {checkoutStep !== 'cart' && checkoutStep !== 'complete' && (
+              <span className="drawer-header-note">DEMO CHECKOUT · NO REAL PAYMENT</span>
+            )}
+          </div>
           <button
             type="button"
             className="icon-btn"
@@ -1182,75 +1280,345 @@ export default function App() {
         </div>
 
         <div className="drawer-body" id="drawer-body">
-          <div className="drawer-empty" id="drawer-empty" hidden={bag.length > 0}>
-            <p>Your bag is empty.</p>
-            <a
-              href="#order"
-              className="btn btn-primary btn-sm"
-              id="drawer-empty-cta"
-              onClick={() => setDrawerOpen(false)}
-            >
-              Select Flask
-            </a>
-          </div>
-
-          <div className="drawer-items" id="drawer-items" hidden={bag.length === 0}>
-            {bag.map((item, idx) => (
-              <div key={`${item.finish}-${item.size}`} className="bag-item">
-                <img
-                  src="https://www.gstatic.com/aistudio/starter-apps/flask-applet/flask-order-cutout.webp"
-                  alt="Material Flask"
-                  className="bag-item-thumb"
-                  data-finish={item.finish}
-                />
-                <div className="bag-item-info">
-                  <div className="bag-item-name">Material Flask</div>
-                  <div className="bag-item-meta">
-                    {FINISH_META[item.finish].name} - {item.size} (${item.price})
-                  </div>
-                  <div className="bag-qty-row">
-                    <button
-                      type="button"
-                      className="qty-btn"
-                      aria-label={`Decrease quantity of Material Flask, ${FINISH_META[item.finish].name}, ${item.size}`}
-                      onClick={() => updateBagQty(idx, -1)}
-                    >
-                      -
-                    </button>
-                    <span className="bag-qty" aria-live="polite" aria-atomic="true">{item.qty}</span>
-                    <button
-                      type="button"
-                      className="qty-btn"
-                      aria-label={`Increase quantity of Material Flask, ${FINISH_META[item.finish].name}, ${item.size}`}
-                      onClick={() => updateBagQty(idx, 1)}
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
+          {checkoutStep === 'cart' && (
+            <>
+              <div className="drawer-empty" id="drawer-empty" hidden={bag.length > 0}>
+                <p>Your bag is empty.</p>
+                <a
+                  href="#order"
+                  className="btn btn-primary btn-sm"
+                  id="drawer-empty-cta"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  Select Flask
+                </a>
               </div>
-            ))}
-          </div>
+
+              <div className="drawer-items" id="drawer-items" hidden={bag.length === 0}>
+                {bag.map((item, idx) => (
+                  <div key={`${item.finish}-${item.size}`} className="bag-item">
+                    <img
+                      src="https://www.gstatic.com/aistudio/starter-apps/flask-applet/flask-order-cutout.webp"
+                      alt="Material Flask"
+                      className="bag-item-thumb"
+                      data-finish={item.finish}
+                    />
+                    <div className="bag-item-info">
+                      <div className="bag-item-name">Material Flask</div>
+                      <div className="bag-item-meta">
+                        {FINISH_META[item.finish].name} - {item.size} (${item.price})
+                      </div>
+                      <div className="bag-qty-row">
+                        <button
+                          type="button"
+                          className="qty-btn"
+                          aria-label={`Decrease quantity of Material Flask, ${FINISH_META[item.finish].name}, ${item.size}`}
+                          onClick={() => updateBagQty(idx, -1)}
+                        >
+                          −
+                        </button>
+                        <span className="bag-qty" aria-live="polite" aria-atomic="true">{item.qty}</span>
+                        <button
+                          type="button"
+                          className="qty-btn"
+                          aria-label={`Increase quantity of Material Flask, ${FINISH_META[item.finish].name}, ${item.size}`}
+                          onClick={() => updateBagQty(idx, 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {checkoutStep === 'details' && (
+            <section className="checkout-flow" aria-labelledby="checkout-step-title">
+              <ol className="checkout-progress" aria-label="Checkout progress">
+                <li className="is-current" aria-current="step"><span>01</span> Details</li>
+                <li><span>02</span> Delivery</li>
+                <li><span>03</span> Payment</li>
+              </ol>
+              <div className="checkout-heading">
+                <span className="checkout-kicker">01 / YOUR DETAILS</span>
+                <h3 id="checkout-step-title" ref={checkoutHeadingRef} tabIndex={-1}>Where should we send it?</h3>
+                <p>These details are used only to complete this local demo flow.</p>
+              </div>
+
+              <form className="checkout-form" onSubmit={(event) => {
+                event.preventDefault();
+                setCheckoutStep('delivery');
+              }}>
+                <div className="checkout-field-grid">
+                  <label className="checkout-field">
+                    <span>First name</span>
+                    <input
+                      autoComplete="given-name"
+                      name="firstName"
+                      value={checkoutDetails.firstName}
+                      onChange={(event) => updateCheckoutDetails('firstName', event.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="checkout-field">
+                    <span>Last name</span>
+                    <input
+                      autoComplete="family-name"
+                      name="lastName"
+                      value={checkoutDetails.lastName}
+                      onChange={(event) => updateCheckoutDetails('lastName', event.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="checkout-field checkout-field-full">
+                    <span>Email address</span>
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      name="email"
+                      value={checkoutDetails.email}
+                      onChange={(event) => updateCheckoutDetails('email', event.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="checkout-field checkout-field-full">
+                    <span>Phone <small>Optional</small></span>
+                    <input
+                      type="tel"
+                      autoComplete="tel"
+                      name="phone"
+                      value={checkoutDetails.phone}
+                      onChange={(event) => updateCheckoutDetails('phone', event.target.value)}
+                    />
+                  </label>
+                  <label className="checkout-field checkout-field-full">
+                    <span>Street and number</span>
+                    <input
+                      autoComplete="street-address"
+                      name="street"
+                      value={checkoutDetails.street}
+                      onChange={(event) => updateCheckoutDetails('street', event.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="checkout-field">
+                    <span>City</span>
+                    <input
+                      autoComplete="address-level2"
+                      name="city"
+                      value={checkoutDetails.city}
+                      onChange={(event) => updateCheckoutDetails('city', event.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="checkout-field">
+                    <span>Postal code</span>
+                    <input
+                      autoComplete="postal-code"
+                      name="postalCode"
+                      value={checkoutDetails.postalCode}
+                      onChange={(event) => updateCheckoutDetails('postalCode', event.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="checkout-field checkout-field-full">
+                    <span>Country</span>
+                    <select
+                      autoComplete="country-name"
+                      name="country"
+                      value={checkoutDetails.country}
+                      onChange={(event) => updateCheckoutDetails('country', event.target.value)}
+                      required
+                    >
+                      <option value="Czechia">Czechia</option>
+                      <option value="Slovakia">Slovakia</option>
+                      <option value="Germany">Germany</option>
+                      <option value="Austria">Austria</option>
+                      <option value="Poland">Poland</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="checkout-actions">
+                  <button type="button" className="btn btn-ghost" onClick={() => setCheckoutStep('cart')}>Back to bag</button>
+                  <button type="submit" className="btn btn-primary">Continue</button>
+                </div>
+              </form>
+            </section>
+          )}
+
+          {checkoutStep === 'delivery' && (
+            <section className="checkout-flow" aria-labelledby="checkout-step-title">
+              <ol className="checkout-progress" aria-label="Checkout progress">
+                <li className="is-done"><span>✓</span> Details</li>
+                <li className="is-current" aria-current="step"><span>02</span> Delivery</li>
+                <li><span>03</span> Payment</li>
+              </ol>
+              <div className="checkout-heading">
+                <span className="checkout-kicker">02 / DELIVERY</span>
+                <h3 id="checkout-step-title" ref={checkoutHeadingRef} tabIndex={-1}>Choose delivery.</h3>
+                <p>Sample delivery options for the demo. No parcel will be dispatched.</p>
+              </div>
+
+              <div className="checkout-choice-list">
+                <label className={`checkout-choice${deliveryMethod === 'standard' ? ' is-selected' : ''}`}>
+                  <input
+                    type="radio"
+                    name="delivery"
+                    value="standard"
+                    checked={deliveryMethod === 'standard'}
+                    onChange={() => setDeliveryMethod('standard')}
+                  />
+                  <span className="checkout-choice-copy">
+                    <strong>Standard delivery</strong>
+                    <small>2–4 business days · Demo estimate</small>
+                  </span>
+                  <strong className="checkout-choice-price">Free</strong>
+                </label>
+                <label className={`checkout-choice${deliveryMethod === 'express' ? ' is-selected' : ''}`}>
+                  <input
+                    type="radio"
+                    name="delivery"
+                    value="express"
+                    checked={deliveryMethod === 'express'}
+                    onChange={() => setDeliveryMethod('express')}
+                  />
+                  <span className="checkout-choice-copy">
+                    <strong>Express delivery</strong>
+                    <small>Next business day · Demo estimate</small>
+                  </span>
+                  <strong className="checkout-choice-price">$8</strong>
+                </label>
+              </div>
+
+              <div className="checkout-address">
+                <span>DELIVERING TO</span>
+                <strong>{checkoutDetails.firstName} {checkoutDetails.lastName}</strong>
+                <p>{checkoutDetails.street}, {checkoutDetails.postalCode} {checkoutDetails.city}, {checkoutDetails.country}</p>
+                <button type="button" className="checkout-text-action" onClick={() => setCheckoutStep('details')}>Edit address</button>
+              </div>
+
+              <div className="checkout-actions">
+                <button type="button" className="btn btn-ghost" onClick={() => setCheckoutStep('details')}>Back</button>
+                <button type="button" className="btn btn-primary" onClick={() => setCheckoutStep('payment')}>Continue</button>
+              </div>
+            </section>
+          )}
+
+          {checkoutStep === 'payment' && (
+            <section className="checkout-flow" aria-labelledby="checkout-step-title">
+              <ol className="checkout-progress" aria-label="Checkout progress">
+                <li className="is-done"><span>✓</span> Details</li>
+                <li className="is-done"><span>✓</span> Delivery</li>
+                <li className="is-current" aria-current="step"><span>03</span> Payment</li>
+              </ol>
+              <div className="checkout-heading">
+                <span className="checkout-kicker">03 / PAYMENT</span>
+                <h3 id="checkout-step-title" ref={checkoutHeadingRef} tabIndex={-1}>Almost there.</h3>
+                <p>Select a simulated payment method. No card data is requested or charged.</p>
+              </div>
+
+              <div className="checkout-choice-list">
+                <label className={`checkout-choice${paymentMethod === 'demo-card' ? ' is-selected' : ''}`}>
+                  <input
+                    type="radio"
+                    name="payment"
+                    value="demo-card"
+                    checked={paymentMethod === 'demo-card'}
+                    onChange={() => setPaymentMethod('demo-card')}
+                  />
+                  <span className="checkout-choice-copy">
+                    <strong>Card payment</strong>
+                    <small>Demo only · No card details or real charge</small>
+                  </span>
+                  <span className="checkout-choice-tag">SIMULATED</span>
+                </label>
+                <label className={`checkout-choice${paymentMethod === 'cash-on-delivery' ? ' is-selected' : ''}`}>
+                  <input
+                    type="radio"
+                    name="payment"
+                    value="cash-on-delivery"
+                    checked={paymentMethod === 'cash-on-delivery'}
+                    onChange={() => setPaymentMethod('cash-on-delivery')}
+                  />
+                  <span className="checkout-choice-copy">
+                    <strong>Cash on delivery</strong>
+                    <small>Demo only · No cash will be collected</small>
+                  </span>
+                  <span className="checkout-choice-tag">SIMULATED</span>
+                </label>
+              </div>
+
+              <div className="checkout-summary">
+                <div className="checkout-summary-row"><span>Subtotal · {totalQty} items</span><span>${totalPrice}</span></div>
+                <div className="checkout-summary-row"><span>{deliveryMethod === 'express' ? 'Express delivery' : 'Standard delivery'}</span><span>{deliveryMethod === 'express' ? '$8' : 'Free'}</span></div>
+                <div className="checkout-summary-row checkout-summary-total"><strong>Total</strong><strong>${totalPrice + (deliveryMethod === 'express' ? 8 : 0)}</strong></div>
+              </div>
+
+              <div className="checkout-demo-warning" role="note">
+                <strong>Demo checkout</strong>
+                <span>This creates a local demo order only. It does not process a payment or send an order to a store.</span>
+              </div>
+
+              <div className="checkout-actions">
+                <button type="button" className="btn btn-ghost" onClick={() => setCheckoutStep('delivery')}>Back</button>
+                <button type="button" className="btn btn-primary" onClick={completeDemoOrder}>Place demo order</button>
+              </div>
+            </section>
+          )}
+
+          {checkoutStep === 'complete' && (
+            <section className="checkout-success" aria-labelledby="checkout-success-title">
+              <div className="checkout-success-mark" aria-hidden="true">✓</div>
+              <span className="checkout-kicker">DEMO ORDER CREATED</span>
+              <h3 id="checkout-success-title" ref={checkoutHeadingRef} tabIndex={-1}>Your order is confirmed.</h3>
+              <p className="checkout-success-copy">
+                This is a front-end simulation. No payment was taken and nothing will be shipped.
+              </p>
+              {demoOrder && (
+                <dl className="checkout-receipt">
+                  <div><dt>Order reference</dt><dd>{demoOrder.id}</dd></div>
+                  <div><dt>Items</dt><dd>{demoOrder.items.reduce((sum, item) => sum + item.qty, 0)}</dd></div>
+                  <div><dt>Delivery</dt><dd>{demoOrder.delivery === 'express' ? 'Express' : 'Standard'}</dd></div>
+                  <div><dt>Payment</dt><dd>{demoOrder.payment === 'demo-card' ? 'Card · simulated' : 'Cash on delivery · simulated'}</dd></div>
+                  <div className="checkout-receipt-total"><dt>Demo total</dt><dd>${demoOrder.total}</dd></div>
+                </dl>
+              )}
+              <p className="checkout-storage-status" role="status">
+                {demoOrderSaved ? 'The demo order was saved in this browser.' : 'The confirmation is available for this session; browser storage is unavailable.'}
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary btn-full"
+                onClick={() => {
+                  setCheckoutStep('cart');
+                  setDemoOrder(null);
+                  setDemoOrderSaved(false);
+                  setDrawerOpen(false);
+                }}
+              >
+                Continue shopping
+              </button>
+            </section>
+          )}
         </div>
 
-        <div className="drawer-footer" id="drawer-footer" hidden={bag.length === 0}>
+        <div className="drawer-footer" id="drawer-footer" hidden={checkoutStep !== 'cart' || bag.length === 0}>
           <div className="drawer-total-row">
-            <span>Total</span>
-            <span className="drawer-total" id="drawer-total">
-              ${totalPrice}
-            </span>
+            <span>Subtotal</span>
+            <span className="drawer-total" id="drawer-total">${totalPrice}</span>
           </div>
-          <p className="checkout-note" id="checkout-note" role="status">
-            Checkout is not connected yet. Your bag is saved in this browser; no order or payment will be created.
+          <p className="checkout-note" id="checkout-note">
+            Demo checkout · no real payment, shipping or order fulfilment.
           </p>
           <button
             type="button"
             className="btn btn-primary btn-full"
             id="checkout-btn"
-            disabled
-            aria-describedby="checkout-note"
+            onClick={() => setCheckoutStep('details')}
           >
-            Checkout unavailable
+            Continue to checkout
           </button>
         </div>
       </aside>
